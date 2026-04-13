@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ace Pilot: Anima Crisis - Overdrive</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', Arial, sans-serif; color: #00f2ff; user-select: none; touch-action: none; }
+        #game-container { position: relative; width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; background: #030814; }
+        canvas { box-shadow: 0 0 50px rgba(0, 242, 255, 0.1); }
+        
+        /* HUD */
+        #hud { position: absolute; top: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; pointer-events: none; z-index: 5; }
+        .stat { font-size: 14px; font-weight: bold; text-shadow: 0 0 5px #00f2ff; margin-bottom: 2px;}
+        .bar-container { width: 100px; height: 6px; background: rgba(0, 242, 255, 0.1); border: 1px solid #00f2ff; margin-top: 4px; }
+        #health-fill { background: #00f2ff; height: 100%; transition: width 0.2s; }
+        #ammo-fill { background: #ffea00; height: 100%; transition: width 0.1s; }
+        #progress-fill { background: #ff3e3e; height: 100%; transition: width 0.1s; }
+        
+        #boss-timer-container { display: none; position: absolute; top: 70px; left: 50%; transform: translateX(-50%); text-align: center; color: #f33; font-size: 24px; font-weight: bold; text-shadow: 0 0 10px #f33; z-index: 5;}
+
+        /* Boss Dialogue System */
+        #boss-dialogue-box { 
+            position: absolute; 
+            bottom: 25%; 
+            left: 50%; 
+            transform: translateX(-50%); 
+            width: 80%; 
+            max-width: 450px; 
+            background: rgba(20, 0, 0, 0.85); 
+            border-left: 5px solid #f33; 
+            border-right: 1px solid rgba(255, 0, 0, 0.3);
+            padding: 15px 20px; 
+            display: none; 
+            z-index: 100; 
+            pointer-events: none;
+            box-shadow: 0 0 20px rgba(255, 0, 0, 0.2);
+            backdrop-filter: blur(5px);
+        }
+        #boss-name { font-size: 11px; color: #f33; letter-spacing: 3px; font-weight: bold; margin-bottom: 8px; opacity: 0.8; }
+        #boss-text { font-size: 18px; color: #fff; text-shadow: 0 0 8px rgba(255, 255, 255, 0.5); line-height: 1.4; }
+        .glitch-shake { animation: glitch 0.2s infinite; }
+        @keyframes glitch {
+            0% { transform: translate(-50%, 0); }
+            20% { transform: translate(-51%, 1px); }
+            40% { transform: translate(-49%, -1px); }
+            60% { transform: translate(-50.5%, 0.5px); }
+            100% { transform: translate(-50%, 0); }
+        }
+
+        /* Story - Scrolling text */
+        #story-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 500; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; text-align: center; overflow: hidden;}
+        .story-scroll-container { position: absolute; bottom: 0; width: 100%; height: 100%; display: flex; justify-content: center; }
+        .story-content { position: absolute; color: #ccc; line-height: 2.5; font-size: 18px; width: 90%; max-width: 600px; animation: scrollUp 40s linear forwards; top: 100%; padding-bottom: 50vh; }
+        .story-content h2 { color: #00f2ff; font-size: 32px; letter-spacing: 5px; margin-bottom: 40px; text-shadow: 0 0 15px #00f2ff; }
+        .story-content span { color: #f33; font-weight: bold; }
+        
+        @keyframes scrollUp {
+            0% { top: 100%; }
+            100% { top: -250%; }
+        }
+
+        #start-game-btn { position: absolute; bottom: 40px; z-index: 501; background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(5px); font-size: 18px; padding: 15px 30px; letter-spacing: 2px;}
+
+        /* God Mode Button */
+        #god-mode-btn { position: absolute; bottom: 10px; left: 10px; width: 20px; height: 20px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); cursor: pointer; z-index: 1000; }
+
+        /* Screens */
+        .overlay-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 5, 15, 0.9); display: none; flex-direction: column; justify-content: center; align-items: center; z-index: 200; }
+        button { background: rgba(0, 242, 255, 0.1); border: 1px solid #00f2ff; color: #00f2ff; padding: 10px 20px; font-size: 16px; cursor: pointer; margin: 5px; text-transform: uppercase; transition: 0.2s;}
+        button:hover:not(:disabled) { background: #00f2ff; color: #000; box-shadow: 0 0 15px #00f2ff; }
+        .upgrade-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 15px 0; }
+        
+        #gameover-title { color: #f33; text-shadow: 0 0 15px #f33; margin-bottom: 20px;}
+        #victory-title { color: #0f5; text-shadow: 0 0 15px #0f5; margin-bottom: 20px;}
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div id="god-mode-btn" title="Toggle God Mode"></div>
+        
+        <div id="story-screen">
+            <div class="story-scroll-container">
+                <div class="story-content">
+                    <h2>ANIMA CRISIS</h2>
+                    <p>西元 2087 年，人類的科技達到了歷史的巔峰。</p>
+                    <p>直到那顆隕石墜落於太平洋中心。</p>
+                    <p>一種名為「<span>阿尼瑪 (Anima)</span>」的外星活體基因被喚醒，</p>
+                    <p>它們並非尋常病毒，而是能將無機物轉化為血肉的惡夢。</p>
+                    <p>自動化工廠被寄生，無敵的AI無人機群瞬間淪為金屬野獸。</p>
+                    <p>曾經翱翔天際的戰機，如今成了獵殺人類的掠食者。</p>
+                    <p>地球在短短半年內化為煉獄，人類被迫退守至最後的空中要塞。</p>
+                    <p>而你，被選中的王牌飛行員...</p>
+                    <p>即將駕駛著唯一未被感染、搭載著舊世代機械引擎的原型機「X-7」。</p>
+                    <p>這不是為了榮耀，</p>
+                    <p>而是為了爭奪人類最後的生存權。</p>
+                    <p>引擎啟動。</p>
+                    <p style="color:#00f2ff; font-size:24px; margin-top:50px;">出擊吧，獵殺開始。</p>
+                </div>
+            </div>
+            <button id="start-game-btn">跳過劇情 / 啟動系統</button>
+        </div>
+
+        <div id="hud">
+            <div>
+                <div class="stat">LV <span id="level-display">1</span> / 30</div>
+                <div class="stat" style="color:#ffea00">$<span id="coins">0</span></div>
+            </div>
+            <div style="display:flex; gap:10px">
+                <div><div class="stat">Armor</div><div class="bar-container"><div id="health-fill"></div></div></div>
+                <div><div class="stat">Ammo</div><div class="bar-container" style="border-color:#ffea00;"><div id="ammo-fill"></div></div></div>
+                <div><div class="stat">Progress</div><div class="bar-container" style="border-color:#ff3e3e;"><div id="progress-fill"></div></div></div>
+            </div>
+        </div>
+        
+        <div id="boss-timer-container">
+            殲滅目標時限: <span id="boss-timer-display">30.0s</span>
+        </div>
+
+        <div id="boss-dialogue-box">
+            <div id="boss-name">ANIMA_CORE_UNKNOWN</div>
+            <div id="boss-text"></div>
+        </div>
+
+        <div id="upgrade-screen" class="overlay-screen">
+            <h2 style="color:#ffea00">戰區掃蕩完成</h2>
+            <div class="stat">餘額: $<span id="shop-coins">0</span></div>
+            <div class="upgrade-grid">
+                <button id="upg-hp">修復裝甲 ($5)</button>
+                <button id="upg-dmg">強化火力 ($10)</button>
+                <button id="upg-ammo">補充彈藥 ($3)</button>
+                <button id="upg-fire">提升射速 ($15)</button>
+            </div>
+            <button id="next-level-btn" style="border-color:#0f5; color:#0f5; margin-top:20px;">進入下一戰區</button>
+        </div>
+
+        <div id="gameover-screen" class="overlay-screen">
+            <h1 id="gameover-title">戰機毀損</h1>
+            <button onclick="location.reload()">重新連接系統</button>
+        </div>
+
+        <div id="victory-screen" class="overlay-screen" style="background: rgba(0, 20, 10, 0.95);">
+            <h1 id="victory-title">阿尼瑪危機解除</h1>
+            <p style="color: #ccc; font-size: 18px; margin-bottom: 30px;">王牌飛行員，你成功守護了人類最後的希望！</p>
+            <button onclick="location.reload()">重新啟動系統</button>
+        </div>
+    </div>
+
+    <script>
+        class Star {
+            constructor(w, h) {
+                this.reset(w, h, true);
+            }
+            reset(w, h, randomY = false) {
+                this.x = Math.random() * w;
+                this.y = randomY ? Math.random() * h : -10;
+                this.size = Math.random() * 2.5 + 0.5;
+                this.speed = (Math.random() * 3 + 2) * (this.size / 2);
+                this.alpha = Math.random() * 0.5 + 0.3;
+            }
+            update(w, h) {
+                this.y += this.speed;
+                if (this.y > h) this.reset(w, h);
+            }
+            draw(ctx) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${this.alpha})`;
+                ctx.fillRect(this.x, this.y, this.size, this.size * 2);
+            }
+        }
+
+        class Enemy {
+            constructor(w, level, type = 'normal') {
+                this.type = type;
+                this.x = Math.random() * (w - 80) + 40;
+                this.y = -80;
+                this.hp = type === 'boss' ? (250 + level * 80) : (type === 'elite' ? 20 + level : 3 + level * 0.3);
+                this.maxHp = this.hp;
+                this.speed = type === 'boss' ? 1 : (type === 'elite' ? 1.5 : 2 + Math.random());
+                this.w = type === 'boss' ? 140 : (type === 'elite' ? 60 : 40);
+                this.h = type === 'boss' ? 100 : (type === 'elite' ? 50 : 35);
+                this.angle = 0;
+                this.tick = 0;
+                
+                if (this.type === 'boss') {
+                    this.state = 'enter'; 
+                    this.attackTimer = 0;
+                    this.dashTarget = {x: 0, y: 0};
+                }
+            }
+            update() {
+                this.tick++;
+                this.y += this.speed;
+                if (this.type === 'elite') {
+                    this.x += Math.sin(this.tick * 0.05) * 2;
+                }
+            }
+            draw(ctx, color) {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+
+                if (this.type === 'boss' && this.state === 'prepare_dash') {
+                    ctx.fillStyle = `rgba(255, 0, 0, ${Math.abs(Math.sin(this.tick * 0.2)) * 0.6})`;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 80 + Math.sin(this.tick)*10, 0, Math.PI*2);
+                    ctx.fill();
+                }
+
+                ctx.strokeStyle = color;
+                ctx.fillStyle = "#050a14";
+                ctx.lineWidth = 2;
+                
+                ctx.beginPath();
+                if (this.type === 'boss') {
+                    ctx.moveTo(-50, -40); ctx.lineTo(50, -40);
+                    ctx.lineTo(70, 0); ctx.lineTo(40, 40);
+                    ctx.lineTo(10, 20); ctx.lineTo(-10, 20);
+                    ctx.lineTo(-40, 40); ctx.lineTo(-70, 0);
+                    ctx.closePath();
+                    ctx.fill(); ctx.stroke();
+                    ctx.fillStyle = "#f33";
+                    ctx.beginPath(); ctx.arc(0, 0, 15 + Math.sin(this.tick*0.1)*5, 0, Math.PI*2); ctx.fill();
+                } else if (this.type === 'elite') {
+                    ctx.moveTo(0, 25); ctx.lineTo(-30, -20); ctx.lineTo(-10, -10);
+                    ctx.lineTo(0, -25); ctx.lineTo(10, -10); ctx.lineTo(30, -20);
+                    ctx.closePath();
+                    ctx.fill(); ctx.stroke();
+                } else {
+                    ctx.moveTo(0, 15); ctx.lineTo(-20, -15); ctx.lineTo(0, -5); ctx.lineTo(20, -15);
+                    ctx.closePath();
+                    ctx.fill(); ctx.stroke();
+                }
+                
+                ctx.fillStyle = color; 
+                ctx.fillRect(-this.w/2, -this.h/2 - 15, this.w * (this.hp/this.maxHp), 4);
+                ctx.restore();
+            }
+        }
+
+        class Game {
+            constructor() {
+                this.canvas = document.getElementById('gameCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                
+                this.player = { 
+                    x: 0, y: 0, 
+                    health: 100, maxHealth: 100, 
+                    ammo: 100, maxAmmo: 100, 
+                    damage: 1, fireRate: 300 
+                };
+                this.resize(); 
+
+                this.stars = Array(80).fill().map(() => new Star(this.canvas.width, this.canvas.height));
+                this.level = 1; 
+                this.coins = 0; 
+                this.state = 'story'; 
+                this.godMode = false;
+                
+                this.bossInLevel = false;
+                this.bossTimer = 0; 
+                this.lastTime = 0;
+
+                this.enemies = []; 
+                this.bullets = []; 
+                this.enemyBullets = []; 
+                this.items = [];
+                this.levelProgress = 0; 
+                this.lastShot = 0; 
+                this.isShooting = false;
+                this.tick = 0;
+
+                // Boss Dialogue Data
+                this.dialogueTimer = 0;
+                this.bossQuotes = {
+                    enter: ["偵測到舊時代的廢鐵...準備回收。", "人類的掙扎，到此為止。", "這台戰機的引擎聲...真令人懷念其毀滅感。", "阿尼瑪正在渴求你的血肉，王牌。"],
+                    dash: ["進化是不可避開的！", "躲啊！看看你的反應極限在哪！", "粉碎吧，碳基生物！", "加速...直到你無法追上我的軌跡！"],
+                    damaged: ["這點損傷...毫無意義。", "維護系統啟動中。你激怒我了。", "痛覺只是進化後的模擬數據。", "你的抵抗只會加速死亡。"]
+                };
+                
+                this.init();
+            }
+            resize() {
+                this.canvas.width = Math.min(window.innerWidth, 800);
+                this.canvas.height = window.innerHeight;
+                if(this.player) {
+                    this.player.x = this.canvas.width / 2;
+                    this.player.y = this.canvas.height - 100;
+                }
+            }
+
+            showBossDialogue(text) {
+                const box = document.getElementById('boss-dialogue-box');
+                const textEl = document.getElementById('boss-text');
+                textEl.textContent = text;
+                box.style.display = 'block';
+                box.classList.add('glitch-shake');
+                this.dialogueTimer = 180; // 約 3 秒
+            }
+
+            init() {
+                document.getElementById('start-game-btn').onclick = () => {
+                    document.getElementById('story-screen').style.display = 'none';
+                    this.startLevel();
+                };
+                
+                document.getElementById('god-mode-btn').onclick = () => {
+                    this.godMode = !this.godMode;
+                    document.getElementById('god-mode-btn').style.background = this.godMode ? "rgba(0, 242, 255, 0.5)" : "rgba(255,255,255,0.05)";
+                };
+
+                const move = (e) => {
+                    const cx = e.touches ? e.touches[0].clientX : e.clientX;
+                    const cy = e.touches ? e.touches[0].clientY : e.clientY;
+                    const rect = this.canvas.getBoundingClientRect();
+                    this.player.x = Math.max(30, Math.min(this.canvas.width - 30, cx - rect.left));
+                    if (cy) this.player.y = Math.max(this.canvas.height - 300, Math.min(this.canvas.height - 50, cy - rect.top));
+                };
+                window.addEventListener('mousemove', move);
+                window.addEventListener('touchmove', (e) => { move(e); e.preventDefault(); }, {passive:false});
+                window.addEventListener('mousedown', () => this.isShooting = true);
+                window.addEventListener('mouseup', () => this.isShooting = false);
+                window.addEventListener('touchstart', () => this.isShooting = true);
+                window.addEventListener('touchend', () => this.isShooting = false);
+
+                document.getElementById('upg-hp').onclick = () => this.buy(5, () => this.player.health = this.player.maxHealth);
+                document.getElementById('upg-dmg').onclick = () => this.buy(10, () => this.player.damage++);
+                document.getElementById('upg-ammo').onclick = () => this.buy(3, () => this.player.ammo = this.player.maxAmmo);
+                document.getElementById('upg-fire').onclick = () => this.buy(15, () => this.player.fireRate = Math.max(80, this.player.fireRate - 40));
+                
+                document.getElementById('next-level-btn').onclick = () => { 
+                    this.level++; 
+                    this.startLevel(); 
+                };
+                
+                this.loop();
+            }
+            buy(cost, effect) {
+                if (this.coins >= cost) { this.coins -= cost; effect(); this.updateHUD(); this.updateShop(); }
+            }
+            startLevel() {
+                if (this.level > 30) {
+                    this.state = 'victory';
+                    document.getElementById('upgrade-screen').style.display = 'none';
+                    document.getElementById('boss-timer-container').style.display = 'none';
+                    document.getElementById('victory-screen').style.display = 'flex';
+                    return;
+                }
+
+                this.state = 'playing'; 
+                this.levelProgress = 0; 
+                this.enemies = []; 
+                this.bullets = []; 
+                this.enemyBullets = [];
+                this.bossInLevel = false;
+                document.getElementById('upgrade-screen').style.display = 'none';
+                document.getElementById('boss-timer-container').style.display = 'none';
+                document.getElementById('boss-dialogue-box').style.display = 'none';
+                this.updateHUD();
+            }
+            updateHUD() {
+                document.getElementById('level-display').textContent = this.level;
+                document.getElementById('coins').textContent = this.coins;
+                document.getElementById('health-fill').style.width = (this.player.health/this.player.maxHealth)*100 + "%";
+                document.getElementById('ammo-fill').style.width = (this.player.ammo/this.player.maxAmmo)*100 + "%";
+                document.getElementById('progress-fill').style.width = this.levelProgress + "%";
+            }
+            updateShop() { document.getElementById('shop-coins').textContent = this.coins; }
+            openShop() {
+                this.state = 'shop';
+                document.getElementById('boss-timer-container').style.display = 'none';
+                document.getElementById('boss-dialogue-box').style.display = 'none';
+                document.getElementById('upgrade-screen').style.display = 'flex';
+                this.updateShop();
+            }
+            gameOver(reason) {
+                this.state = 'gameover';
+                document.getElementById('gameover-title').textContent = reason;
+                document.getElementById('gameover-screen').style.display = 'flex';
+                document.getElementById('boss-timer-container').style.display = 'none';
+                document.getElementById('boss-dialogue-box').style.display = 'none';
+            }
+            update() {
+                if (this.state !== 'playing') return;
+                this.tick++;
+
+                // Handle Dialogue Timer
+                if (this.dialogueTimer > 0) {
+                    this.dialogueTimer--;
+                    if (this.dialogueTimer <= 0) {
+                        document.getElementById('boss-dialogue-box').style.display = 'none';
+                        document.getElementById('boss-dialogue-box').classList.remove('glitch-shake');
+                    }
+                }
+
+                this.stars.forEach(s => s.update(this.canvas.width, this.canvas.height));
+
+                let spawnRate = 0.01 + (this.level * 0.002);
+                
+                if (this.levelProgress < 100) {
+                    this.levelProgress += 0.05;
+                    this.updateHUD();
+                    
+                    if (Math.random() < spawnRate) this.enemies.push(new Enemy(this.canvas.width, this.level));
+                    if (Math.abs(this.levelProgress - 50) < 0.04) this.enemies.push(new Enemy(this.canvas.width, this.level, 'elite'));
+                } else {
+                    if (this.level % 5 === 0) {
+                        if (!this.bossInLevel) {
+                            this.enemies.push(new Enemy(this.canvas.width, this.level, 'boss'));
+                            this.bossInLevel = true;
+                            this.bossTimer = 30; 
+                            this.lastTime = Date.now();
+                        } else if (!this.enemies.some(e => e.type === 'boss')) {
+                            this.openShop();
+                        }
+                    } else {
+                        this.openShop();
+                    }
+                }
+
+                if (this.bossInLevel && this.enemies.some(e => e.type === 'boss')) {
+                    let now = Date.now();
+                    let dt = (now - this.lastTime) / 1000;
+                    this.bossTimer -= dt;
+                    this.lastTime = now;
+                    
+                    let timerDisplay = document.getElementById('boss-timer-display');
+                    timerDisplay.textContent = Math.max(0, this.bossTimer).toFixed(1) + "s";
+                    document.getElementById('boss-timer-container').style.display = 'block';
+
+                    if (this.bossTimer <= 0 && !this.godMode) {
+                        this.gameOver("任務失敗：時限超時");
+                        return;
+                    }
+                }
+
+                let currentFireRate = this.godMode ? 50 : this.player.fireRate;
+                if (this.isShooting && (this.player.ammo > 0 || this.godMode) && Date.now() - this.lastShot > currentFireRate) {
+                    this.bullets.push({x: this.player.x - 10, y: this.player.y - 10});
+                    this.bullets.push({x: this.player.x + 10, y: this.player.y - 10});
+                    if (!this.godMode) this.player.ammo--;
+                    this.lastShot = Date.now();
+                    this.updateHUD();
+                }
+
+                this.bullets = this.bullets.filter(b => {
+                    b.y -= 15;
+                    for (let e of this.enemies) {
+                        if (Math.abs(b.x - e.x) < e.w/2 && Math.abs(b.y - e.y) < e.h/2) {
+                            let currentDamage = this.godMode ? 999 : this.player.damage;
+                            e.hp -= currentDamage;
+                            
+                            // Boss 遭受攻擊機率挑釁
+                            if (e.type === 'boss' && Math.random() < 0.03 && this.dialogueTimer <= 0) {
+                                this.showBossDialogue(this.bossQuotes.damaged[Math.floor(Math.random() * this.bossQuotes.damaged.length)]);
+                            }
+
+                            if (e.hp <= 0) {
+                                this.coins += (e.type === 'boss' ? 100 : (e.type === 'elite' ? 15 : 2));
+                                if (Math.random() < 0.4 || e.type !== 'normal') this.items.push({x: e.x, y: e.y});
+                                this.enemies = this.enemies.filter(en => en !== e);
+                                this.updateHUD();
+                            }
+                            return false;
+                        }
+                    }
+                    return b.y > 0;
+                });
+
+                this.enemies.forEach(e => {
+                    if (e.type === 'boss') {
+                        e.tick++;
+                        if (e.state === 'enter') {
+                            e.y += e.speed;
+                            if (e.y >= 100) {
+                                e.state = 'patrol';
+                                this.showBossDialogue(this.bossQuotes.enter[Math.floor(Math.random() * this.bossQuotes.enter.length)]);
+                            }
+                        } else if (e.state === 'patrol') {
+                            let dx = this.player.x - e.x;
+                            e.x += dx * 0.015 + Math.sin(this.tick * 0.02) * 2;
+                            e.y = 100 + Math.cos(this.tick * 0.03) * 15;
+
+                            e.attackTimer++;
+                            if (e.attackTimer > 120) { 
+                                e.state = Math.random() > 0.4 ? 'shoot_aimed' : 'prepare_dash';
+                                e.attackTimer = 0;
+                            }
+                        } else if (e.state === 'prepare_dash') {
+                            e.y -= 0.5;
+                            e.attackTimer++;
+                            if (e.attackTimer > 50) {
+                                e.state = 'dash';
+                                e.dashTarget = { x: this.player.x, y: this.player.y };
+                                e.attackTimer = 0;
+                                this.showBossDialogue(this.bossQuotes.dash[Math.floor(Math.random() * this.bossQuotes.dash.length)]);
+                            }
+                        } else if (e.state === 'dash') {
+                            let dx = e.dashTarget.x - e.x;
+                            let dy = e.dashTarget.y - e.y;
+                            let dist = Math.hypot(dx, dy);
+                            if (dist > 10 && e.attackTimer < 60) {
+                                e.x += (dx / dist) * 15;
+                                e.y += (dy / dist) * 15;
+                                e.attackTimer++;
+                            } else {
+                                e.state = 'recover';
+                                e.attackTimer = 0;
+                            }
+                            if (Math.abs(e.x - this.player.x) < e.w/2 && Math.abs(e.y - this.player.y) < e.h/2) {
+                                if (!this.godMode && this.tick % 10 === 0) {
+                                    this.player.health -= 30;
+                                    this.updateHUD();
+                                    if (this.player.health <= 0) {
+                                        this.gameOver("戰機毀損：遭到王牌機體衝撞");
+                                    }
+                                }
+                            }
+                        } else if (e.state === 'recover') {
+                            e.y -= 4;
+                            if (e.y <= 100) {
+                                e.state = 'patrol';
+                                e.attackTimer = 0;
+                            }
+                        } else if (e.state === 'shoot_aimed') {
+                            let dx = this.player.x - e.x;
+                            e.x += dx * 0.01; 
+                            e.attackTimer++;
+                            
+                            if (e.attackTimer % 12 === 0 && e.attackTimer < 48) {
+                                let angle = Math.atan2(this.player.y - e.y, this.player.x - e.x);
+                                this.enemyBullets.push({x: e.x, y: e.y + 30, vx: Math.cos(angle) * 7, vy: Math.sin(angle) * 7});
+                                this.enemyBullets.push({x: e.x - 30, y: e.y + 20, vx: -2, vy: 5});
+                                this.enemyBullets.push({x: e.x + 30, y: e.y + 20, vx: 2, vy: 5});
+                            }
+                            if (e.attackTimer >= 80) {
+                                e.state = 'patrol';
+                                e.attackTimer = 0;
+                            }
+                        }
+                    } else {
+                        e.update();
+                        let fireChance = e.type === 'elite' ? 0.03 : 0.01;
+                        if (Math.random() < fireChance) {
+                            this.enemyBullets.push({x: e.x, y: e.y, vx: e.type === 'elite' ? (Math.random()-0.5)*3 : 0, vy: 5});
+                        }
+                    }
+                });
+
+                this.enemyBullets = this.enemyBullets.filter(eb => {
+                    eb.x += eb.vx; eb.y += eb.vy;
+                    if (Math.abs(eb.x - this.player.x) < 15 && Math.abs(eb.y - this.player.y) < 15) {
+                        if (!this.godMode) {
+                            this.player.health -= 10;
+                            this.updateHUD();
+                            if (this.player.health <= 0) {
+                                this.gameOver("戰機毀損：裝甲歸零");
+                            }
+                        }
+                        return false;
+                    }
+                    return eb.y < this.canvas.height && eb.x > 0 && eb.x < this.canvas.width;
+                });
+
+                this.items = this.items.filter(it => {
+                    it.y += 2.5;
+                    if (Math.abs(it.x - this.player.x) < 35 && Math.abs(it.y - this.player.y) < 35) {
+                        this.player.ammo = Math.min(this.player.maxAmmo, this.player.ammo + 25);
+                        this.updateHUD(); return false;
+                    }
+                    return it.y < this.canvas.height;
+                });
+            }
+            draw() {
+                this.ctx.fillStyle = '#030814';
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                this.stars.forEach(s => s.draw(this.ctx));
+
+                const color = ["#0ff", "#f0f", "#f33", "#0f5", "#fff"][Math.floor((this.level-1)/5)] || "#fff";
+                this.enemies.forEach(e => e.draw(this.ctx, color));
+                
+                this.ctx.fillStyle = this.godMode ? '#ff0' : '#0ff'; 
+                this.ctx.shadowBlur = 10; this.ctx.shadowColor = this.ctx.fillStyle;
+                this.bullets.forEach(b => this.ctx.fillRect(b.x-2, b.y, 4, 15));
+                
+                this.ctx.fillStyle = '#f33'; this.ctx.shadowColor = '#f33';
+                this.enemyBullets.forEach(eb => {
+                    this.ctx.beginPath(); this.ctx.arc(eb.x, eb.y, 4, 0, Math.PI*2); this.ctx.fill();
+                });
+                
+                this.ctx.fillStyle = '#ffea00'; this.ctx.shadowColor = '#ffea00';
+                this.items.forEach(it => { 
+                    this.ctx.beginPath(); 
+                    this.ctx.arc(it.x, it.y, 8 + Math.sin(this.tick*0.2)*2, 0, Math.PI*2); 
+                    this.ctx.fill(); 
+                });
+                this.ctx.shadowBlur = 0; 
+
+                this.ctx.save();
+                this.ctx.translate(this.player.x, this.player.y);
+                
+                this.ctx.fillStyle = (this.tick % 4 < 2) ? "#f90" : "#f30";
+                this.ctx.beginPath();
+                this.ctx.moveTo(-5, 15);
+                this.ctx.lineTo(5, 15);
+                this.ctx.lineTo(0, 25 + Math.random()*10);
+                this.ctx.fill();
+
+                this.ctx.fillStyle = this.godMode ? '#0f5' : '#e0e0e0';
+                this.ctx.strokeStyle = this.godMode ? '#fff' : '#888';
+                this.ctx.lineWidth = 1;
+                
+                this.ctx.beginPath();
+                this.ctx.moveTo(0, -25); 
+                this.ctx.lineTo(8, -5);  
+                this.ctx.lineTo(25, 10); 
+                this.ctx.lineTo(8, 10);
+                this.ctx.lineTo(8, 15);  
+                this.ctx.lineTo(-8, 15); 
+                this.ctx.lineTo(-8, 10);
+                this.ctx.lineTo(-25, 10); 
+                this.ctx.lineTo(-8, -5);
+                this.ctx.closePath();
+                this.ctx.fill(); this.ctx.stroke();
+                
+                this.ctx.fillStyle = "#0ff";
+                this.ctx.beginPath();
+                this.ctx.moveTo(0, -10);
+                this.ctx.lineTo(4, 0);
+                this.ctx.lineTo(-4, 0);
+                this.ctx.fill();
+                
+                this.ctx.restore();
+            }
+            loop() {
+                this.update(); this.draw();
+                requestAnimationFrame(() => this.loop());
+            }
+        }
+        window.onload = () => new Game();
+    </script>
+</body>
+</html>
